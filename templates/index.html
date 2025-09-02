@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Jarvis Assistant</title>
+    <style>
+        :root { --primary: #4361ee; --dark: #121212; --light: #f8f9fa; }
+        body { font-family: Arial; margin: 0; background: var(--bg); color: var(--text); --bg: #f8f9fa; --text: #333; transition: all 0.3s; }
+        body.dark { --bg: #121212; --text: #f8f9fa; }
+        .container { display: grid; grid-template-columns: 250px 1fr 250px; height: 100vh; padding: 20px; gap: 20px; }
+        .sidebar, .chat, .history { background: white; border-radius: 15px; padding: 20px; box-shadow: 0 5px 15px rgba(0,0,0,0.1); overflow: auto; }
+        body.dark .sidebar, body.dark .chat, body.dark .history { background: #1e1e1e; }
+        .header { display: flex; justify-content: space-between; align-items: center; padding: 15px; background: rgba(67, 97, 238, 0.1); border-radius: 10px; margin-bottom: 20px; }
+        .mic-btn { width: 60px; height: 60px; border-radius: 50%; background: var(--primary); color: white; border: none; font-size: 24px; cursor: pointer; }
+        .input-group { display: flex; gap: 10px; margin-top: 20px; }
+        input { flex: 1; padding: 12px; border: 2px solid #ddd; border-radius: 8px; font-size: 16px; background: white; }
+        body.dark input { background: #2d2d2d; border-color: #444; color: white; }
+        .message { margin: 10px 0; padding: 12px; border-radius: 10px; max-width: 80%; }
+        .user { background: var(--primary); color: white; margin-left: auto; }
+        .bot { background: #e9ecef; }
+        body.dark .bot { background: #2d2d2d; }
+        .quick-btn { padding: 10px; background: #e3f2fd; border: none; border-radius: 8px; cursor: pointer; margin: 5px 0; width: 100%; text-align: left; }
+        #theme-toggle { background: none; border: none; font-size: 24px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="sidebar">
+            <h3>⚙️ Settings</h3>
+            <button class="quick-btn" onclick="toggleTheme()">🌓 Toggle Dark/Light</button>
+            <input type="text" id="location" placeholder="Your City" value="{{ current_user.location or 'London' }}">
+            <button class="quick-btn" onclick="savePreferences()">💾 Save Preferences</button>
+            
+            <h3 style="margin-top: 30px;">⚡ Quick Actions</h3>
+            <button class="quick-btn" onclick="sendCommand('What is the weather today?')">🌤️ Weather</button>
+            <button class="quick-btn" onclick="sendCommand('Get latest news headlines')">📰 News</button>
+            <button class="quick-btn" onclick="sendCommand('Open YouTube')">📺 YouTube</button>
+        </div>
+        
+        <div class="chat">
+            <div class="header">
+                <h2>💬 Chat with Jarvis</h2>
+                <button id="theme-toggle" onclick="toggleTheme()">🌓</button>
+            </div>
+            <div id="messages">
+                <div class="message bot">Hello {{ current_user.name }}! I'm Jarvis, your AI assistant. How can I help you today?</div>
+            </div>
+            <div class="input-group">
+                <button class="mic-btn" onclick="startListening()">🎤</button>
+                <input type="text" id="userInput" placeholder="Type your message..." onkeypress="if(event.key==='Enter') sendText()">
+                <button onclick="sendText()">Send</button>
+            </div>
+        </div>
+        
+        <div class="history">
+            <h3>📜 Recent Activity</h3>
+            <div id="historyList">
+                <!-- Loaded dynamically -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Simple TTS using browser's SpeechSynthesis
+        function speak(text) {
+            if ('speechSynthesis' in window) {
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.rate = 0.9;
+                speechSynthesis.speak(utterance);
+            }
+        }
+
+        function addMessage(text, isUser=false) {
+            const messagesDiv = document.getElementById('messages');
+            const div = document.createElement('div');
+            div.className = `message ${isUser ? 'user' : 'bot'}`;
+            div.textContent = text;
+            messagesDiv.appendChild(div);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+            
+            if (!isUser) speak(text);
+        }
+
+        function sendCommand(text) {
+            document.getElementById('userInput').value = text;
+            sendText();
+        }
+
+        async function sendText() {
+            const input = document.getElementById('userInput');
+            const text = input.value.trim();
+            if (!text) return;
+            
+            addMessage(text, true);
+            input.value = '';
+            
+            const response = await fetch('/api/process-command', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({command: text})
+            });
+            
+            const data = await response.json();
+            addMessage(data.response || 'Sorry, I encountered an error.');
+            loadHistory();
+        }
+
+        async function loadHistory() {
+            const response = await fetch('/api/get-history');
+            const data = await response.json();
+            const historyDiv = document.getElementById('historyList');
+            historyDiv.innerHTML = '';
+            data.history.forEach(item => {
+                const div = document.createElement('div');
+                div.style.padding = '10px';
+                div.style.borderBottom = '1px solid #eee';
+                div.innerHTML = `<strong>You:</strong> ${item.user_message}<br><strong>Jarvis:</strong> ${item.assistant_response.substring(0, 50)}...<br><small>${item.timestamp}</small>`;
+                historyDiv.appendChild(div);
+            });
+        }
+
+        function toggleTheme() {
+            document.body.classList.toggle('dark');
+            savePreferences();
+        }
+
+        async function savePreferences() {
+            const theme = document.body.classList.contains('dark') ? 'dark' : 'light';
+            const location = document.getElementById('location').value;
+            
+            await fetch('/api/update-preferences', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({theme, location})
+            });
+        }
+
+        // Simulate voice recognition using browser's Web Speech API
+        function startListening() {
+            if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+                alert('Voice recognition not supported in this browser. Please use Chrome or Edge.');
+                return;
+            }
+            
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            const recognition = new SpeechRecognition();
+            recognition.lang = 'en-US';
+            recognition.interimResults = false;
+            
+            recognition.start();
+            alert('🎙️ Listening... (Speak now)');
+            
+            recognition.onresult = function(event) {
+                const text = event.results[0][0].transcript;
+                document.getElementById('userInput').value = text;
+                sendText();
+            };
+            
+            recognition.onerror = function(event) {
+                alert('❌ Error: ' + event.error);
+            };
+        }
+
+        // Load history on startup
+        loadHistory();
+    </script>
+</body>
+</html>
